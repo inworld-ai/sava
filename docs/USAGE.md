@@ -29,6 +29,26 @@ since they would judge frames before the stream; `flush()` steps that many
 frames of silence so the last real frames get theirs. `sava.run` does both
 for a whole recording.
 
+A server with many live streams steps them together with `sava.Streams`,
+one batched step per frame instead of one step per stream; streams open, push
+and flush at any time, and each stream gets what its own session would:
+
+```python
+streams = sava.Streams(model, capacity=64)             # up to 64 open streams
+caller, other = streams.open(), streams.open()
+frames = streams.push({caller: piece, other: piece})   # Frames by stream id
+frames = streams.flush([caller])                        # ends it, frees its slot
+```
+
+On a GPU, `sava.Streams(model, capacity=64, cuda_graphs=True)` replays each
+step of every open stream as a CUDA graph, one launch instead of several
+hundred; a step that leaves out an open stream runs as usual. With Triton 3,
+the graphs also advance the Mamba-2 state and attend with fused kernels. The
+code lives in `inworld.sava.serving`, and
+[`examples/serve_many_streams.py`](https://github.com/inworld-ai/sava/blob/main/examples/serve_many_streams.py)
+serves simulated callers with it, cutting each one's audio into turns as it
+streams.
+
 `sava.segment(curves, sava.Policy(), model.lookahead_frames)` and
 `sava.TurnSegmenter` turn the probabilities into turns with the reference
 policy: a turn opens on the first frame judged speech and starts 800 ms
